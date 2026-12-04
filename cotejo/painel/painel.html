@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel do cotejo</title>
+<style>
+  :root { --tinta: #1e1e1e; --fraco: #9a9a9a; --ok: #2f9e44; --agora: #1971c2; --alerta: #e03131; --duvida: #e67700; --marca: #fff3bf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--tinta);
+         font-family: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive; }
+  header { padding: 22px 32px 6px; display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  header h1 { font-size: 26px; margin: 0; font-weight: 400; }
+  header span { color: var(--fraco); font-size: 14px; }
+  main { padding: 8px 24px 40px; }
+  .rotulo { color: var(--fraco); font-size: 14px; margin: 14px 4px 8px; }
+  /* os livros em execução: lado a lado, uma coluna por livro (rola para o lado se não couberem) */
+  .fila-h { display: grid; gap: 20px; align-items: start; overflow-x: auto; padding-bottom: 10px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 20px; align-items: start; }
+  .livro { position: relative; padding: 18px 22px 16px; min-width: 0; }
+  .livro > svg.moldura { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .topo { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .topo h2 { font-size: 19px; margin: 0; font-weight: 400; overflow-wrap: anywhere; }
+  .sit { font-size: 14px; padding: 0 8px; }
+  .sit.rodando { color: var(--agora); } .sit.concluido { color: var(--ok); }
+  .sit.erro, .sit.interrompido { color: var(--alerta); }
+  .sit.sem-execução { color: var(--fraco); }
+  .numeros { font-size: 14px; color: #444; display: flex; gap: 4px 16px; flex-wrap: wrap; margin-top: 6px; }
+  .numeros b { font-weight: 400; color: var(--tinta); font-size: 16px; }
+  .numeros .aplicado b, .st.aplicado { color: var(--ok); }
+  .numeros .nao_aplicado b, .st.nao_aplicado { color: var(--alerta); }
+  .numeros .incerto b, .st.incerto { color: var(--duvida); }
+  .numeros .nao_solicitada b, .st.nao_solicitada { color: var(--agora); }
+  .trilha { display: block; margin: 10px 0 2px; overflow: visible; }
+  .trilha text { font-family: inherit; font-size: 13px; }
+  .agentes { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; min-height: 8px; }
+  .agente { position: relative; padding: 6px 12px; font-size: 13px; background: var(--marca); overflow-wrap: anywhere; }
+  .agente svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .parado { font-size: 14px; color: var(--alerta); margin: 6px 0; overflow-wrap: anywhere; }
+  .saidas { font-size: 14px; margin: 8px 0 0; display: flex; gap: 6px 16px; flex-wrap: wrap; }
+  .saidas a { color: var(--agora); }
+  .pendentes { margin: 10px 0 0; }
+  .pendentes > summary { cursor: pointer; font-size: 14px; color: #444; }
+  .pendentes details { border-left: 2px solid #d0d0d0; padding: 2px 0 2px 10px; margin: 4px 0; }
+  .pendentes details.nao_aplicado { border-left-color: var(--alerta); }
+  .pendentes details.incerto { border-left-color: var(--duvida); }
+  .pendentes details.nao_solicitada { border-left-color: var(--agora); }
+  .pendentes details.aplicado { border-left-color: var(--ok); }
+  .pendentes details summary { cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
+  .pendentes .previa { color: #777; }
+  .corpo { font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px; line-height: 1.45; color: #222;
+           white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 4px; }
+  .corpo i { color: #777; font-style: normal; }
+  .recortes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+  .recortes figure { margin: 0; font-size: 11.5px; color: #555; font-family: "Segoe UI", system-ui, sans-serif; }
+  .recortes a { display: block; border: 1.5px solid #d0d0d0; }
+  .recortes img { display: block; width: 100%; height: auto; }
+  .eventos { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #555;
+             font-family: "Cascadia Mono", Consolas, monospace; }
+  .eventos li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vazio { color: var(--fraco); padding: 30px 8px; }
+</style>
+</head>
+<body>
+<header><h1 id="titulo">Painel do cotejo</h1><span id="resumo"></span></header>
+<main id="livros"><div class="vazio">carregando…</div></main>
+<script>
+"use strict";
+// traço à mão: cada reta vira uma curva com um desvio pequeno e fixo (semente pelo texto), sem biblioteca
+function semente(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function sorteio(seed) { let a = seed || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function reta(r, x1, y1, x2, y2, f) {
+  const j = () => (r() - 0.5) * f;
+  const mx = (x1 + x2) / 2 + j() * 1.5, my = (y1 + y2) / 2 + j() * 1.5;
+  return `M${(x1 + j()).toFixed(1)} ${(y1 + j()).toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${(x2 + j()).toFixed(1)} ${(y2 + j()).toFixed(1)}`;
+}
+function caixa(seed, x, y, w, h, f = 2.2) {
+  const r = sorteio(semente(seed)); let d = "";
+  for (let k = 0; k < 2; k++) d += reta(r, x, y, x + w, y, f) + reta(r, x + w, y, x + w, y + h, f) + reta(r, x + w, y + h, x, y + h, f) + reta(r, x, y + h, x, y, f);
+  return d;
+}
+function hachura(seed, x, y, w, h, passo = 7) {
+  const r = sorteio(semente(seed + "h")); let d = "";
+  for (let t = -h; t < w; t += passo) {
+    const x1 = Math.max(x, x + t), y1 = y + (x1 - (x + t)), x2 = Math.min(x + w, x + t + h), y2 = y + (x2 - (x + t));
+    if (x2 > x1) d += reta(r, x1, y2, x2, y1, 1.2);
+  }
+  return d;
+}
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, pai) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (pai) pai.appendChild(e); return e; }
+function el(tag, cls, texto, pai) { const e = document.createElement(tag); if (cls) e.className = cls; if (texto != null) e.textContent = texto; if (pai) pai.appendChild(e); return e; }
+
+function moldura(alvo, seed, cor = "#1e1e1e", larg = 1.3) {
+  for (const velha of alvo.querySelectorAll(":scope > svg.moldura")) velha.remove();
+  const s = svg("svg", { class: "moldura", preserveAspectRatio: "none" });
+  alvo.appendChild(s);
+  const b = alvo.getBoundingClientRect();
+  s.setAttribute("viewBox", `0 0 ${b.width} ${b.height}`);
+  svg("path", { d: caixa(seed, 3, 3, b.width - 6, b.height - 6), fill: "none", stroke: cor, "stroke-width": larg, "stroke-linecap": "round" }, s);
+}
+
+const seg = s => s == null ? "" : s < 10 ? `${s.toFixed(1)} s` : s < 120 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+
+function trilha(livro, pai) {
+  // as etapas em caixas com largura mínima: quantas couberem por linha na largura do cartão, o resto desce
+  const etapas = livro.trilha || [], n = etapas.length || 1, vao = 10, h = 34, linha = 62, minimo = 96;
+  const W = Math.max(minimo, pai.clientWidth - 44);
+  const porLinha = Math.max(1, Math.min(n, Math.floor((W + vao) / (minimo + vao))));
+  const w = (W - vao * (porLinha - 1)) / porLinha, H = Math.ceil(n / porLinha) * linha;
+  const s = svg("svg", { class: "trilha", width: W, height: H, viewBox: `0 0 ${W} ${H}` }, pai);
+  etapas.forEach((e, i) => {
+    const col = i % porLinha, x = col * (w + vao), y = 4 + Math.floor(i / porLinha) * linha, id = livro.pasta + e.nome;
+    const cor = e.situacao === "feita" ? "#2f9e44" : e.situacao === "atual" ? "#1971c2" : "#c9c9c9";
+    if (e.situacao === "feita") svg("path", { d: hachura(id, x + 2, y + 2, w - 4, h - 4), stroke: "#b2f2bb", "stroke-width": 1.2, fill: "none" }, s);
+    if (e.situacao === "atual") svg("rect", { x: x + 2, y: y + 2, width: w - 4, height: h - 4, fill: "#e7f5ff" }, s);
+    svg("path", { d: caixa(id, x, y, w, h, 2), fill: "none", stroke: cor, "stroke-width": e.situacao === "atual" ? 2.2 : 1.3, "stroke-linecap": "round" }, s);
+    const t = svg("text", { x: x + w / 2, y: y + h / 2 + 5, "text-anchor": "middle", fill: e.situacao === "futura" ? "#9a9a9a" : "#1e1e1e" }, s);
+    t.textContent = e.nome;
+    if (e.segundos != null) { const m = svg("text", { x: x + w / 2, y: y + h + 15, "text-anchor": "middle", fill: "#777" }, s); m.textContent = seg(e.segundos); }
+    if (i < n - 1 && col < porLinha - 1) svg("path", { d: reta(sorteio(semente(id + "s")), x + w + 1, y + h / 2, x + w + vao - 1, y + h / 2, 1.5), stroke: "#9a9a9a", "stroke-width": 1.2, fill: "none" }, s);
+  });
+}
+
+const ROT = { aplicado: "aplicado", nao_aplicado: "não aplicado", incerto: "incerto", nao_solicitada: "não solicitada" };
+// o que o usuário abriu continua aberto quando a página se redesenha
+const abertas = new Set();
+function lembrar(d, chave, redesenhar) {
+  d.open = abertas.has(chave);
+  d.addEventListener("toggle", () => { if (d.open) abertas.add(chave); else abertas.delete(chave); redesenhar(); });
+}
+
+// o que vai comentado no PDF final: status, página, instrução e motivo; aberto, os recortes antes × depois
+function pendentes(x, c, redesenhar) {
+  const ps = x.pendentes || [];
+  if (!ps.length) return;
+  const bloco = el("details", "pendentes", null, c);
+  lembrar(bloco, x.pasta + "|pendentes", redesenhar);
+  const conta = {}; ps.forEach(p => conta[p.status] = (conta[p.status] || 0) + 1);
+  el("summary", null, `${ps.length} pendente(s) no PDF final — ` + Object.keys(conta).map(k => `${conta[k]} ${ROT[k] || k}`).join(" · "), bloco);
+  ps.forEach(p => {
+    const d = el("details", p.status || "", null, bloco);
+    lembrar(d, [x.pasta, p.id].join("|"), redesenhar);
+    const su = el("summary", null, null, d);
+    el("span", "st " + (p.status || ""), ROT[p.status] || p.status || "?", su);
+    const pag = p.pagina_nova && p.pagina_nova !== p.pagina ? `p. ${p.pagina || "–"} → ${p.pagina_nova}` : `p. ${p.pagina || p.pagina_nova || "–"}`;
+    const txt = (p.instrucao || p.motivo || "").replace(/\s+/g, " ");
+    el("span", null, ` · ${pag} · ${p.id}` + (p.tipo ? ` · ${p.tipo}` : ""), su);
+    el("span", "previa", " — " + (txt.length > 80 ? txt.slice(0, 80) + "…" : txt), su);
+    const corpo = el("div", "corpo", null, d);
+    const campo = (rot, v) => { if (v) { el("i", null, rot + ": ", corpo); corpo.appendChild(document.createTextNode(v + "\n")); } };
+    campo("instrução", p.instrucao); campo("motivo", p.motivo); campo("veredito de", p.origem);
+    if (p.recorte_antes || p.recorte_depois) {
+      const g = el("div", "recortes", null, d);
+      [["antes", p.recorte_antes], ["depois", p.recorte_depois]].forEach(([rot, url]) => {
+        const f = el("figure", null, null, g);
+        if (url) { const a = el("a", null, null, f); a.href = url; a.target = "_blank"; const i = el("img", null, null, a); i.loading = "lazy"; i.src = url; i.alt = rot; i.addEventListener("load", redesenhar); }
+        el("figcaption", null, rot + (url ? "" : " (sem recorte)"), f);
+      });
+    }
+  });
+}
+
+function cartao(x, pai) {
+  const c = el("section", "livro", null, pai);
+  const emoldurar = () => moldura(c, x.pasta, x.situacao === "erro" || x.situacao === "interrompido" ? "#e03131" : "#1e1e1e");
+  const topo = el("div", "topo", null, c);
+  el("h2", null, x.pasta, topo);
+  el("span", "sit " + (x.situacao || "").replace(" ", "-"), x.situacao === "rodando" ? "● rodando" : x.situacao === "concluido" ? "concluído" : x.situacao, topo);
+  if (x.situacao !== "sem execução") {
+    const k = x.contagens || {}, n = el("div", "numeros", null, c), v = q => k[q] ?? "–";
+    const num = (rot, val, cls) => { const s = el("span", cls || null, rot + " ", n); el("b", null, val, s); };
+    num("tempo", seg(x.segundos || 0));
+    num("páginas", k.paginas == null ? "–" : k.paginas_identicas == null ? k.paginas : `${k.paginas_identicas} idênticas de ${k.paginas}`);
+    num("comentários", v("comentarios"));
+    num("por código", v("por_codigo"));
+    num("juiz", k.no_juiz == null ? "–" : `${k.julgados ?? 0} de ${k.no_juiz}`);
+    num("US$", (x.custo_usd || 0).toFixed(2));
+    const n2 = el("div", "numeros", null, c);
+    Object.keys(ROT).forEach(q => { const s = el("span", q, ROT[q] + " ", n2); el("b", null, v(q), s); });
+    trilha(x, c);
+    const ag = el("div", "agentes", null, c);
+    (x.juiz_ativos || []).forEach(a => {
+      const d = el("div", "agente", null, ag);
+      el("div", null, `juiz · ${a.descricao || a.id}` + (a.modelo ? ` · ${a.modelo}` : "") + ` · há ${seg(a.segundos || 0)}`, d);
+      requestAnimationFrame(() => moldura(d, x.pasta + a.id, "#e67700", 1.2));
+    });
+    if (x.erro) el("div", "parado", (x.situacao === "interrompido" ? "interrompido: " : "erro: ") + x.erro, c);
+    const sd = x.saidas || {}, nomes = { pdf: "PDF final", relatorio: "relatório", csv: "vereditos (CSV)" };
+    if (Object.keys(sd).length) {
+      const s = el("div", "saidas", null, c);
+      Object.keys(sd).forEach(q => { const a = el("a", null, nomes[q] || q, s); a.href = sd[q]; a.target = "_blank"; });
+    }
+    pendentes(x, c, emoldurar);
+    const ul = el("ul", "eventos", null, c);
+    (x.eventos || []).slice(-6).forEach(e => el("li", null, e, ul));
+  }
+  requestAnimationFrame(emoldurar);
+}
+
+let ultimo = "";
+async function atualizar() {
+  try {
+    const r = await fetch("/estado", { cache: "no-store" });
+    const d = await r.json();
+    const ls = d.livros || [];
+    const chave = JSON.stringify(ls.map(x => [x.pasta, x.situacao, x.etapa, x.contagens, x.custo_usd, x.eventos, x.erro, x.saidas, x.pendentes,
+      (x.trilha || []).map(e => [e.situacao, seg(e.segundos)]), seg(x.segundos), (x.juiz_ativos || []).map(a => [a.id, Math.round(a.segundos || 0)])]));
+    document.getElementById("titulo").textContent = "Cotejo — " + (d.nome || "painel");
+    const conta = sit => ls.filter(x => x.situacao === sit).length, t = d.totais || {};
+    document.getElementById("resumo").textContent = `${ls.length} livro(s) · ${conta("rodando")} rodando · ${conta("concluido")} concluído(s)`
+      + ` · ${t.comentarios || 0} comentários: ${t.aplicado || 0} aplicados, ${t.nao_aplicado || 0} não aplicados, ${t.incerto || 0} incertos`
+      + ` · ${t.nao_solicitada || 0} não solicitadas · US$ ${(d.custo_usd || 0).toFixed(2)} · ${new Date().toLocaleTimeString()}`;
+    if (chave === ultimo) return;
+    ultimo = chave;
+    const pai = document.getElementById("livros");
+    const rolagem = [window.scrollX, window.scrollY, (pai.querySelector(".fila-h") || {}).scrollLeft || 0];
+    pai.replaceChildren();
+    if (!ls.length) el("div", "vazio", d.erro || "nenhum livro nesta pasta (cada livro tem cotejo/ e correcao_aplicada/)", pai);
+    const ativos = ls.filter(x => x.situacao === "rodando"), demais = ls.filter(x => x.situacao !== "rodando");
+    if (ativos.length) {
+      el("div", "rotulo", "em execução", pai);
+      const linha = el("div", "fila-h", null, pai);
+      // as colunas já definidas antes dos cartões: a trilha de cada um mede a largura final da sua coluna
+      linha.style.gridTemplateColumns = `repeat(${ativos.length}, minmax(420px, 1fr))`;
+      ativos.forEach(x => cartao(x, linha));
+      linha.scrollLeft = rolagem[2];
+    }
+    if (demais.length) {
+      if (ativos.length) el("div", "rotulo", "demais livros", pai);
+      const grade = el("div", "grade", null, pai);
+      demais.forEach(x => cartao(x, grade));
+    }
+    window.scrollTo(rolagem[0], rolagem[1]);
+  } catch (e) {
+    document.getElementById("resumo").textContent = "sem resposta do painel (o comando foi encerrado?)";
+  }
+}
+atualizar();
+setInterval(atualizar, 1000);
+window.addEventListener("resize", () => { ultimo = ""; atualizar(); });
+</script>
+</body>
+</html>

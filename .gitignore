@@ -1,0 +1,44 @@
+# livros: os PDFs de entrada e tudo o que o pipeline gera ficam fora do repositório
+Inputs/**
+!Inputs/.gitkeep
+Outputs/**
+!Outputs/.gitkeep
+Exemplos/
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# chaves e segredos
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+.claude/settings.local.json
+
+# editor e sistema
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+*.log

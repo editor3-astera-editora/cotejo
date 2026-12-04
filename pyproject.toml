@@ -1,0 +1,13 @@
+[project]
+name = "cotejo"
+version = "0.1.0"
+description = "Confere se as correções pedidas num PDF comentado foram aplicadas no PDF corrigido"
+requires-python = ">=3.12"
+dependencies = ["pymupdf>=1.24"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
